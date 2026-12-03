@@ -150,6 +150,26 @@ export function assertSpec(spec: unknown, options?: CheckOptions): asserts spec 
   if (errors.length > 0) throw new Error(`Invalid spec:\n${formatFaults(errors).join('\n')}`);
 }
 
+/**
+ * Every fault of a condition kept apart from a spec, over values of `spec`, at a pointer into the condition: the
+ * condition's shape, the fields the pointers name, the code's types, and the `$computed` names `options.fns` lacks.
+ * Pointers are read from the root of the values.
+ */
+export function checkCondition(spec: Spec, condition: unknown, options: CheckOptions = {}): Fault[] {
+  const faults: Fault[] = [];
+  const c: Checker = {
+    spec,
+    registry: options.registry ?? registryOf(spec),
+    faults,
+    computed: new Map(),
+    fault: (path, message, severity = 'error') => faults.push({ path, message, severity }),
+  };
+  checkConditionAt(c, condition, '', { fields: spec.fields, groups: spec.groups, base: [], inItem: false });
+  for (const [name, at] of c.computed)
+    if (options.fns && !(name in options.fns)) c.fault(at, `calls "${name}", which the function table does not implement.`);
+  return faults;
+}
+
 export function formatFaults(faults: readonly Fault[]): string[] {
   return faults.map((f) => `  ${f.path || '/'}: ${f.message}${f.severity === 'warning' ? ' (warning)' : ''}`);
 }
@@ -331,7 +351,7 @@ function checkDecl(c: Checker, decl: unknown, at: string, scope: Scope, self: re
     c.fault(`${at}/deprecated`, 'must be true, or a string saying what to use instead');
 
   for (const prop of ['visible', 'enabled', 'required'] as const)
-    if (decl[prop] !== undefined) checkCondition(c, decl[prop], `${at}/${prop}`, scope);
+    if (decl[prop] !== undefined) checkConditionAt(c, decl[prop], `${at}/${prop}`, scope);
   if (decl.checks !== undefined) checkChecks(c, decl.checks, `${at}/checks`, scope);
 
   const suggestions = decl.suggestions;
@@ -580,7 +600,7 @@ function checkGroups(c: Checker, scope: Scope, at: string) {
 
     if (group.label !== undefined) checkText(c, group.label, `${gat}/label`, scope);
     if (group.description !== undefined) checkText(c, group.description, `${gat}/description`, scope);
-    if (group.visible !== undefined) checkCondition(c, group.visible, `${gat}/visible`, scope);
+    if (group.visible !== undefined) checkConditionAt(c, group.visible, `${gat}/visible`, scope);
     if (group.group !== undefined) {
       const seen = new Set([id]);
       let parent: string | undefined = group.group as string;
@@ -703,7 +723,7 @@ function checkNode(c: Checker, node: unknown, at: string, site: Site): void {
     if (wrong) c.fault(`${at}/props/${escapeSegment(prop)}`, wrong);
     else if (isObject(value) && EXPR_KEYS.some((k) => k in value)) checkExpr(c, value, `${at}/props/${escapeSegment(prop)}`, site.scope);
   }
-  if (node.visible !== undefined) checkCondition(c, node.visible, `${at}/visible`, site.scope);
+  if (node.visible !== undefined) checkConditionAt(c, node.visible, `${at}/visible`, site.scope);
   if (node.children !== undefined) {
     if (!def.children) c.fault(`${at}/children`, `${type} takes no children`);
     else if (!Array.isArray(node.children)) c.fault(`${at}/children`, 'must be an array of render nodes');
@@ -1008,7 +1028,7 @@ function checkExpr(c: Checker, expr: unknown, at: string, scope: Scope) {
     case '$cond': {
       const branches = isObject(expr.$cond) ? ['then', 'else', '$then', '$else'].filter((k) => k in (expr.$cond as object)) : [];
       if (branches.length > 0) c.fault(`${at}/$cond`, `holds only the condition; ${COND_SHAPE}, not inside \`$cond\``);
-      else checkCondition(c, expr.$cond, `${at}/$cond`, scope);
+      else checkConditionAt(c, expr.$cond, `${at}/$cond`, scope);
       if (!('$then' in expr) || !('$else' in expr)) c.fault(at, `a $cond needs both $then and $else: ${COND_EXAMPLE}`);
       checkExpr(c, expr.$then, `${at}/$then`, scope);
       checkExpr(c, expr.$else, `${at}/$else`, scope);
@@ -1067,7 +1087,7 @@ function checkChecks(c: Checker, checks: unknown, at: string, scope: Scope) {
     if (check.assert === undefined) c.fault(`${cat}/assert`, 'required: the condition that holds while the value is valid');
     else if (typeof check.assert === 'boolean')
       c.fault(`${cat}/assert`, 'a constant check always passes or always fails; test a value', 'warning');
-    else checkCondition(c, check.assert, `${cat}/assert`, scope);
+    else checkConditionAt(c, check.assert, `${cat}/assert`, scope);
     if (check.message === undefined) c.fault(`${cat}/message`, 'required: what is wrong while `assert` fails, as people will read it');
     else checkText(c, check.message, `${cat}/message`, scope);
     if (check.code !== undefined && typeof check.code !== 'string') c.fault(`${cat}/code`, 'must be a string');
@@ -1077,16 +1097,16 @@ function checkChecks(c: Checker, checks: unknown, at: string, scope: Scope) {
 const COND_EXAMPLE = '`{ "$cond": { "$state": "express", "eq": true }, "$then": 19.95, "$else": 9.95 }`';
 const COND_SHAPE = `\`$then\` and \`$else\` sit beside it: ${COND_EXAMPLE}`;
 
-function checkCondition(c: Checker, cond: unknown, at: string, scope: Scope) {
+function checkConditionAt(c: Checker, cond: unknown, at: string, scope: Scope) {
   if (typeof cond === 'boolean') return;
-  if (Array.isArray(cond)) return cond.forEach((x, i) => checkCondition(c, x, `${at}/${i}`, scope));
+  if (Array.isArray(cond)) return cond.forEach((x, i) => checkConditionAt(c, x, `${at}/${i}`, scope));
   if (!isObject(cond)) return c.fault(at, 'must be true/false, a condition object, an array (all hold), $and or $or');
   if ('$and' in cond || '$or' in cond) {
     const key = '$and' in cond ? '$and' : '$or';
     if (Object.keys(cond).length > 1) c.fault(at, `${key} stands alone; put other conditions inside it`);
     const list = cond[key];
     if (!Array.isArray(list)) return c.fault(`${at}/${key}`, 'must be an array of conditions');
-    return list.forEach((x, i) => checkCondition(c, x, `${at}/${key}/${i}`, scope));
+    return list.forEach((x, i) => checkConditionAt(c, x, `${at}/${key}/${i}`, scope));
   }
   const sources = ['$state', '$item', '$index', '$computed', ...LANGUAGE_KEYS].filter((k) => k in cond);
   if (sources.length === 0) {

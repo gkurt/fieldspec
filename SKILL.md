@@ -112,6 +112,10 @@ const result = parse(spec, json); // { ok, value, issues: [{ path, code, message
   visible, enabled, required, label, options, issues). `applyPatch` applies JSON Patch.
 - `$computed` names a function passed at runtime: `define(spec, { fns })`.
 - `kindOf(decl, spec)` is a field's kind with `use` followed: `{ use: 'email' }` is `"string"`.
+- A condition kept as data apart from a spec, such as a rule of the application: describe the
+  values the condition reads with a spec, check the condition with `checkCondition(spec,
+  condition, { registry })`, and run the condition with `test(condition, { values })`. Treat a
+  warning from `checkCondition` as an error, because a pointer to no field always reads nothing.
 - To have a model write a spec, give it `prompt(registry)` as the system prompt and check the
   answer with `checkSpec`. The prompt
   teaches only the `topics` it is given beyond fields, kinds and presets (a form: `conditions`,

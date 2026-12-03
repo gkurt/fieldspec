@@ -37,6 +37,7 @@ export { deref, kindOf, lookUp, usedName, type Lookup } from './defs.ts';
 export { isBuiltinName, isUserName, toUserName } from './names.ts';
 export {
   evaluate,
+  test,
   equal,
   isExpr,
   isDynamic,
@@ -68,7 +69,7 @@ export {
 export { migrate, versionOf, VERSION_KEY, type MigrateOptions } from './migrations.ts';
 export { texts, localize, fallbacksOf, checkTranslations, type Locale, type LocalizeOptions, type TextsOptions } from './locales.ts';
 export { fingerprint, descriptionOf, withDescription, stampDescription, isDescriptionStale } from './meta.ts';
-export { checkSpec, assertSpec, formatFaults, type CheckOptions } from './check.ts';
+export { checkSpec, checkCondition, assertSpec, formatFaults, type CheckOptions } from './check.ts';
 export { layout, walk, defaultControl, type LayoutNode } from './layout.ts';
 export { commonFields, type Common, type CommonOptions, type Dropped } from './common.ts';
 export { createForm, humanize, type Form, type FormOptions, type FieldState, type FieldOption } from './form.ts';

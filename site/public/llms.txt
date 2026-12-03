@@ -6,6 +6,8 @@ Agents writing specs should get their rules from the library rather than from me
 
 `createSpecEditor` is the headless editor of a spec itself (add, remove, rename, reorder and retype fields at any depth, the JSON as text, a plain-words description kept in `meta.description`), taking an edit only when `checkSpec` finds no errors.
 
+A condition can also live apart from a spec, as a rule an application keeps as data: `checkCondition(spec, condition)` checks the condition against a spec of the values the condition reads, and `test(condition, { values })` runs the condition.
+
 ## Docs
 
 - [README](https://github.com/gkurt/fieldspec/blob/main/README.md): the full reference: fields, kinds, conditions, derived values, checks, presets and definitions, rendering, code (`$cel`, `$js`), translations, versions and migrations, extending, interop.

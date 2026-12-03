@@ -80,7 +80,11 @@ differ from a built-in only by case.
   (a discriminated union). Values are real JS values (`Date`, `bigint`, `URL`, `Map`, `Set`,
   `Uint8Array`); `encode`/`decode` move them to and from JSON.
 - **Conditions** use json-render's grammar: `{ "$state": "/plan", "eq": "pro" }`, arrays for
-  all, `$or`/`$and`, `not`, plus `in`.
+  all, `$or`/`$and`, `not`, plus `in`. A condition also works apart from a form: an application
+  can keep conditions as data, say which values a rule applies to, and describe those values with a spec.
+  `test(condition, { values, fns })` says whether a condition holds over `values`.
+  `checkCondition(spec, condition, { registry, fns })` reports every fault of the condition, at a
+  pointer into the condition. A pointer that leads to no field of `spec` is a warning, as in `checkSpec`.
 - **Pointers**: `/a/b` is absolute. Without the slash a pointer is relative to the enclosing
   object (`"plan"` is a sibling), and each leading `../` climbs one level (an array index
   counts as one). `$item`/`$index` read the current array item.
@@ -671,6 +675,7 @@ checks meaning (references, conditions, defaults).
 ## Interop and agents
 
 - `checkSpec(spec)`: every fault, at a pointer into the spec, phrased as the fix, with "did you mean".
+- `checkCondition(spec, condition)`: the same for a condition kept apart from a spec, over values of `spec`.
 - `toJSONSchema` / `fromJSONSchema`: draft 2020-12. `defs` become `$defs`, a use of one
   becomes `$ref` with the field's added constraints beside it (or is written out when it changes
   one the definition has), a preset is written out; `x-` keywords keep what JSON Schema cannot say.
