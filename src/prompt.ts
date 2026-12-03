@@ -194,7 +194,7 @@ export function prompt(registry: Registry = coreRegistry, options: PromptOptions
         : "## Conditions (`visible`, `enabled`, `required`, a check's `assert`, element `visible`)",
       '',
       '- `true` / `false`.',
-      '- A leaf tests one value: `{ "$state": "/mode", "eq": "advanced" }`. Without an operator it tests truthiness. Operators: eq, neq, gt, gte, lt, lte, in (one per leaf). Add `"not": true` to invert.',
+      '- A leaf tests one value: `{ "$state": "/mode", "eq": "advanced" }`. Without an operator it tests truthiness. Operators: eq, neq, gt, gte, lt, lte, in, contains (text or list), matches (a regular expression, unanchored) — one per leaf. Add `"not": true` to invert.',
       '- `$state` pointers starting with `/` are absolute from the root of the values. Without `/` they are relative to the object the field is in: `"mode"` is a sibling, and each leading `../` climbs one level (`"../plan"` is a property of the parent object; inside an array item, the array index counts as a level). Prefer relative pointers inside `defs`.',
       '- Inside an array item, `{ "$item": "kind" }` reads the item\'s own field and `{ "$index": true }` its position.',
       '- An array means all hold: `[ {…}, {…} ]`. Use `{ "$or": [ … ] }` for any, `{ "$and": [ … ] }` to nest all inside an or.',

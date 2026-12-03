@@ -69,9 +69,9 @@ export type Expr = Json | StateRef | ItemRef | IndexRef | ComputedRef | CelExpr 
 /** Text shown to people: a literal or an expression that yields one. */
 export type Text = string | TemplateExpr | CondExpr | ComputedRef | CelExpr | JsExpr | StateRef;
 
-// ── Conditions (json-render's grammar, plus `in`) ─────────────────────────────────────────
+// ── Conditions (json-render's grammar, plus `in`, `contains` and `matches`) ───────────────
 
-export type ComparisonOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in';
+export type ComparisonOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'contains' | 'matches';
 
 export interface Comparison {
   readonly eq?: Expr;
@@ -81,6 +81,10 @@ export interface Comparison {
   readonly lt?: Expr;
   readonly lte?: Expr;
   readonly in?: Expr;
+  /** Text that has this text in it, or a list or set that has this item. */
+  readonly contains?: Expr;
+  /** Text this regular expression finds a match in, anywhere: anchor it with `^…$` for the whole text. */
+  readonly matches?: Expr;
   /** Inverts the leaf. */
   readonly not?: true;
 }

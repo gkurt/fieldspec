@@ -1128,9 +1128,20 @@ function checkConditionAt(c: Checker, cond: unknown, at: string, scope: Scope) {
   if (cond.not !== undefined && cond.not !== true) c.fault(`${at}/not`, 'must be true, or left out');
   if (ops[0] === 'in' && !Array.isArray(cond.in) && !isObject(cond.in))
     c.fault(`${at}/in`, 'must be an array, or an expression that yields one');
-  const { not: _not, eq, neq, gt, gte, lt, lte, in: within, ...source } = cond;
+  if (ops[0] === 'matches') {
+    if (typeof cond.matches === 'string') {
+      try {
+        new RegExp(cond.matches, 'u');
+      } catch {
+        c.fault(`${at}/matches`, 'must be a valid regular expression');
+      }
+    } else if (!isObject(cond.matches)) {
+      c.fault(`${at}/matches`, 'must be a regular expression, or an expression that yields one');
+    }
+  }
+  const { not: _not, eq, neq, gt, gte, lt, lte, in: within, contains, matches, ...source } = cond;
   checkExpr(c, source, at, scope);
-  for (const [op, operand] of Object.entries({ eq, neq, gt, gte, lt, lte, in: within }))
+  for (const [op, operand] of Object.entries({ eq, neq, gt, gte, lt, lte, in: within, contains, matches }))
     if (operand !== undefined) checkExpr(c, operand, `${at}/${op}`, scope);
 }
 

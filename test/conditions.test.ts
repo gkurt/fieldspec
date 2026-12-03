@@ -8,6 +8,10 @@ const caller = define({
       type: 'object',
       fields: {
         id: { type: 'string' },
+        email: { type: 'string' },
+        tags: { type: 'array', items: { type: 'string' } },
+        groups: { type: 'set', items: { type: 'string' } },
+        pattern: { type: 'regexp' },
         role: { type: 'enum', options: ['owner', 'admin', 'member'] },
       },
     },
@@ -15,13 +19,29 @@ const caller = define({
   },
 });
 
-const bob = { user: { id: 'u_bob', role: 'member' }, run: { kind: 'session' } };
+const bob = {
+  user: { id: 'u_bob', email: 'bob@acme.io', tags: ['beta', 'eu'], groups: new Set(['ops']), pattern: /^u_b/i, role: 'member' },
+  run: { kind: 'session' },
+};
 
 describe('test, over values apart from a form', () => {
   const cases: [string, Condition | undefined, boolean][] = [
     ['an absent condition holds', undefined, true],
     ['in a list', { $state: '/user/id', in: ['u_bob', 'u_ann'] }, true],
     ['not in a list', { $state: '/user/role', in: ['owner', 'admin'] }, false],
+    ['text contains text', { $state: '/user/email', contains: '@acme' }, true],
+    ['text lacks text', { $state: '/user/email', contains: '@example' }, false],
+    ['a list contains an item', { $state: '/user/tags', contains: 'eu' }, true],
+    ['a list lacks an item', { $state: '/user/tags', contains: 'us' }, false],
+    ['a set contains an item', { $state: '/user/groups', contains: 'ops' }, true],
+    ['contains reads its operand', { $state: '/user/email', contains: { $state: '/user/id' } }, false],
+    ['contains on an absent value', { $state: '/run/missing', contains: 'a' }, false],
+    ['matches anywhere', { $state: '/user/email', matches: String.raw`@acme\.io$` }, true],
+    ['matches is case-sensitive', { $state: '/user/email', matches: 'ACME' }, false],
+    ['matches a regexp value', { $state: '/user/id', matches: { $state: '/user/pattern' } }, true],
+    ['matches unicode classes', { $state: '/user/id', matches: String.raw`^\p{L}_` }, true],
+    ['an invalid pattern matches nothing', { $state: '/user/id', matches: '(' }, false],
+    ['not matches', { $state: '/user/id', matches: '^admin', not: true }, true],
     [
       '$or of a role and an id',
       {
@@ -61,6 +81,17 @@ describe('checkCondition', () => {
     ['a pointer to no field warns, as in a spec', { $state: '/user/rol', eq: 'admin' }, ['/$state warning']],
     ['a fault inside $or is at its place', { $or: [true, { $state: '/run/kin', eq: 'review' }] }, ['/$or/1/$state warning']],
     ['two operators', { $state: '/user/id', eq: 'a', neq: 'b' }, [' error']],
+    [
+      'contains and matches are operators',
+      [
+        { $state: '/user/tags', contains: 'eu' },
+        { $state: '/user/id', matches: '^u_' },
+      ],
+      [],
+    ],
+    ['an invalid pattern', { $state: '/user/id', matches: '(' }, ['/matches error']],
+    ['a pattern that is no text', { $state: '/user/id', matches: 3 }, ['/matches error']],
+    ['a misspelled operator', { $state: '/user/id', contain: 'a' }, ['/contain error', '/contain error']],
     ['no value to test', { eq: 'admin' }, [' error']],
     ['$item outside an item', { $item: 'id', eq: 'a' }, [' error']],
   ];

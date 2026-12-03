@@ -3569,6 +3569,12 @@
             "in": {
               "$ref": "#/$defs/expr"
             },
+            "contains": {
+              "$ref": "#/$defs/expr"
+            },
+            "matches": {
+              "$ref": "#/$defs/expr"
+            },
             "not": {
               "const": true
             }

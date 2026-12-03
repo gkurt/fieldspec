@@ -122,6 +122,8 @@ export function metaSchema(registry: Registry = coreRegistry, options: MetaSchem
       lt: { $ref: '#/$defs/expr' },
       lte: { $ref: '#/$defs/expr' },
       in: { $ref: '#/$defs/expr' },
+      contains: { $ref: '#/$defs/expr' },
+      matches: { $ref: '#/$defs/expr' },
       not: { const: true },
     },
     oneOf: ['$state', '$item', '$index', '$computed', ...languages].map((key) => ({ required: [key] })),

@@ -794,13 +794,13 @@ function hasCode(value: unknown): boolean {
   return Object.entries(value).some(([k, v]) => (CODE_KEYS.includes(k) && typeof v === 'string') || hasCode(v));
 }
 
-/** A condition without the leaves json-render cannot run: they hold. */
+/** A condition without the leaves json-render cannot run (code, `contains`, `matches`): they hold. */
 function withoutCode(condition: unknown): unknown {
   if (Array.isArray(condition)) return condition.map(withoutCode);
   if (!isObject(condition)) return condition;
   if (Array.isArray(condition.$and)) return { $and: condition.$and.map(withoutCode) };
   if (Array.isArray(condition.$or)) return { $or: condition.$or.map(withoutCode) };
-  return hasCode(condition) ? true : condition;
+  return hasCode(condition) || 'contains' in condition || 'matches' in condition ? true : condition;
 }
 
 /** Every pointer an expression reads, absolute. */

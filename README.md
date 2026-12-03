@@ -80,7 +80,9 @@ differ from a built-in only by case.
   (a discriminated union). Values are real JS values (`Date`, `bigint`, `URL`, `Map`, `Set`,
   `Uint8Array`); `encode`/`decode` move them to and from JSON.
 - **Conditions** use json-render's grammar: `{ "$state": "/plan", "eq": "pro" }`, arrays for
-  all, `$or`/`$and`, `not`, plus `in`. A condition also works apart from a form: an application
+  all, `$or`/`$and`, `not`, plus `in`, `contains` (text in text, an item in a list or set) and
+  `matches` (a regular expression, found anywhere unless anchored with `^…$`; json-render cannot
+  run these two, so an export lets them hold, as it does code). A condition also works apart from a form: an application
   can keep conditions as data, say which values a rule applies to, and describe those values with a spec.
   `test(condition, { values, fns })` says whether a condition holds over `values`.
   `checkCondition(spec, condition, { registry, fns })` reports every fault of the condition, at a

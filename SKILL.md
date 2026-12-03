@@ -25,6 +25,8 @@ The full reference is the package's `README.md`; the format's JSON Schema is
   and the checker knows the fieldspec version and the spec format version it is written for.
 - Prefer, in order: a kind's own constraints (`min`, `pattern`, `options`), a preset (`use:
   "email"`), plain conditions (`{ "$state": "plan", "eq": "pro" }`), and only then code.
+  Operators: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `contains` (text in text, an item in
+  a list or set), `matches` (a regular expression, unanchored); one per condition.
 - Pointers without a leading `/` are relative to the enclosing object; `../` climbs one level.
   Use relative pointers inside `defs`.
 

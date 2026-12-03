@@ -165,7 +165,7 @@ function declsOf(e: Record<string, unknown>, env: Env, scope: Scope): ArgDecls {
   return decls;
 }
 
-export const OPERATORS: readonly ComparisonOp[] = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in'];
+export const OPERATORS: readonly ComparisonOp[] = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'contains', 'matches'];
 
 /** Evaluate a condition. An absent condition holds. */
 export function test(condition: Condition | undefined, env: Env, scope: Scope = ROOT_SCOPE): boolean {
@@ -179,7 +179,7 @@ export function test(condition: Condition | undefined, env: Env, scope: Scope = 
 }
 
 function testLeaf(leaf: ConditionLeaf, env: Env, scope: Scope): boolean {
-  const { eq, neq, gt, gte, lt, lte, in: within, not, ...source } = leaf as ConditionLeaf & Record<string, unknown>;
+  const { eq, neq, gt, gte, lt, lte, in: within, contains, matches, not, ...source } = leaf as ConditionLeaf & Record<string, unknown>;
   const value = evaluate(source, env, scope);
   let held: boolean;
   if ('eq' in leaf) {
@@ -197,10 +197,38 @@ function testLeaf(leaf: ConditionLeaf, env: Env, scope: Scope): boolean {
   } else if ('in' in leaf) {
     const list = evaluate(within, env, scope);
     held = Array.isArray(list) && list.some((x) => equal(value, x));
+  } else if ('contains' in leaf) {
+    held = has(value, evaluate(contains, env, scope));
+  } else if ('matches' in leaf) {
+    const pattern = regexpOf(evaluate(matches, env, scope));
+    held = typeof value === 'string' && pattern !== undefined && pattern.test(value);
   } else {
     held = truthy(value);
   }
   return not ? !held : held;
+}
+
+function has(whole: unknown, part: unknown): boolean {
+  if (typeof whole === 'string') return typeof part === 'string' && whole.includes(part);
+  if (Array.isArray(whole) || whole instanceof Set) return [...whole].some((x) => equal(x, part));
+  return false;
+}
+
+const compiled = new Map<string, RegExp | undefined>();
+
+/** A `matches` operand as a regular expression: a `RegExp` as it is, a string as its source. Invalid source matches nothing. */
+function regexpOf(pattern: unknown): RegExp | undefined {
+  if (pattern instanceof RegExp) return new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ''));
+  if (typeof pattern !== 'string') return undefined;
+  if (!compiled.has(pattern)) {
+    if (compiled.size >= 256) compiled.clear();
+    try {
+      compiled.set(pattern, new RegExp(pattern, 'u'));
+    } catch {
+      compiled.set(pattern, undefined);
+    }
+  }
+  return compiled.get(pattern);
 }
 
 function truthy(value: unknown): boolean {
