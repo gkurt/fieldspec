@@ -157,6 +157,9 @@ taken only when `checkSpec` finds no errors, else `editor.spec` stays the last g
 - `add`, `remove`, `rename`, `move`, `setKind`, `set(path, value)`; `fields` is the tree to draw
   and `props(path)` the properties a field's kind takes. Use `rename`, not `set`, to change a
   key: it rewrites the pointers, placements, `namedBy` and translations that name the field.
+- `condition(path)` gives a `visible`, `enabled` or `required` as rules (field, operator, value)
+  with the fields they may test, or no `rules` when it needs JSON; `setCondition(path, rules)`
+  writes them back.
 - `json()` and `applyJson(text)` are the JSON way; `readSpec(text)` parses and checks without an editor.
 - `generate` and `describe` are callbacks to your own model (`prompt(registry)`,
   `describePrompt()` and `describeMessage(spec)`); fieldspec calls none. `stale` says the

@@ -1,4 +1,15 @@
-import type { Edit, SpecEditor, SpecFields, SpecNode, SpecProp } from 'fieldspec';
+import {
+  getAt,
+  type ConditionField,
+  type ConditionRule,
+  type Edit,
+  type Json,
+  type RuleOp,
+  type SpecEditor,
+  type SpecFields,
+  type SpecNode,
+  type SpecProp,
+} from 'fieldspec';
 import { useSpecEditorState } from 'fieldspec/react';
 /**
  * fieldspec's spec editor in plain HTML: the description a spec is written from, its fields as
@@ -78,6 +89,184 @@ function Prop({ editor, path, prop }: { editor: SpecEditor; path: string; prop: 
   );
 }
 
+const OP_NAMES: { readonly [op in RuleOp]: string } = {
+  truthy: 'is on',
+  eq: 'is',
+  neq: 'is not',
+  gt: 'is more than',
+  gte: 'is at least',
+  lt: 'is less than',
+  lte: 'is at most',
+  in: 'is one of',
+  contains: 'contains',
+  matches: 'matches',
+  any: 'has any of',
+  all: 'has all of',
+  nonEmpty: 'is filled in',
+};
+const LENGTH_OPS: readonly RuleOp[] = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'];
+const LIST_OPS: readonly RuleOp[] = ['in', 'any', 'all'];
+const NUMBER_KINDS = ['number', 'int', 'bigint'];
+
+/** Text typed for a rule's value, read as the field's kind: a number, an enum's option, `true`, else the text. */
+function scalarOf(field: ConditionField, text: string): Json {
+  const t = text.trim();
+  if (NUMBER_KINDS.includes(field.kind) && t !== '' && !Number.isNaN(Number(t))) return Number(t);
+  if (field.kind === 'boolean') return t === 'true';
+  const option = field.options?.find((o) => String(o.value) === t);
+  return option ? option.value : text;
+}
+
+/** A value to start a rule with, by its operator. */
+function startOf(field: ConditionField, op: RuleOp, length: boolean): Json | undefined {
+  if (op === 'truthy' || op === 'nonEmpty') return undefined;
+  if (LIST_OPS.includes(op)) return [];
+  if (length || NUMBER_KINDS.includes(field.kind)) return 0;
+  if (field.kind === 'boolean') return true;
+  return field.options?.[0]?.value ?? '';
+}
+
+/** A rule's value as text to edit. */
+const shown = (value: Json | undefined): string =>
+  value === undefined || value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+
+function ruleFor(field: ConditionField, op: RuleOp = field.ops[0]!, length = false): ConditionRule {
+  const value = startOf(field, op, length);
+  return { field: field.pointer, op, ...(length && { length }), ...(value !== undefined && { value }) };
+}
+
+function RuleValue({
+  rule,
+  field,
+  label,
+  change,
+}: {
+  rule: ConditionRule;
+  field: ConditionField;
+  label: string;
+  change: (value: Json) => Edit;
+}) {
+  if (rule.op === 'truthy' || rule.op === 'nonEmpty') return null;
+  if (LIST_OPS.includes(rule.op)) {
+    const items = Array.isArray(rule.value) ? rule.value : [];
+    return (
+      <Draft
+        label={label}
+        placeholder="a, b, c"
+        value={items.map(shown).join(', ')}
+        commit={(text) =>
+          change(
+            text
+              .split(',')
+              .map((t) => t.trim())
+              .filter((t) => t !== '')
+              .map((t) => scalarOf(field, t)),
+          )
+        }
+      />
+    );
+  }
+  const choices = rule.length ? undefined : field.kind === 'boolean' ? ['true', 'false'] : field.options?.map((o) => String(o.value));
+  if (choices && (rule.op === 'eq' || rule.op === 'neq')) {
+    return (
+      <select aria-label={label} value={shown(rule.value)} onChange={(e) => change(scalarOf(field, e.target.value))}>
+        {choices.map((c) => (
+          <option key={c}>{c}</option>
+        ))}
+      </select>
+    );
+  }
+  const read = (text: string) => (rule.length ? (Number.isNaN(Number(text)) ? 0 : Number(text)) : scalarOf(field, text));
+  return <Draft label={label} value={shown(rule.value)} commit={(text) => change(read(text))} />;
+}
+
+/** One condition (`visible`, `enabled`, `required`) as rules; one that says more than rules can, as JSON. */
+function ConditionBuilder({ editor, path, title }: { editor: SpecEditor; path: string; title: string }) {
+  const editing = editor.condition(path);
+  if (!editing) return null;
+  if (!editing.rules) {
+    const at = getAt(editor.spec, path);
+    return (
+      <fieldset className="fse-condition">
+        <legend>{title}</legend>
+        <p className="fse-note">More than rules can say; edit it as JSON.</p>
+        <Draft
+          label={`${title} of ${path}, as JSON`}
+          value={JSON.stringify(at)}
+          commit={(text) => {
+            try {
+              return editor.set(path, text.trim() === '' ? undefined : JSON.parse(text));
+            } catch {
+              return editor.set(path, text);
+            }
+          }}
+        />
+      </fieldset>
+    );
+  }
+  const { match, rules } = editing.rules;
+  const fields = new Map(editing.fields.map((f) => [f.pointer, f]));
+  const write = (next: readonly ConditionRule[], how = match) => editor.setCondition(path, { match: how, rules: next });
+  const replace = (i: number, rule: ConditionRule) => write(rules.map((r, j) => (j === i ? rule : r)));
+  return (
+    <fieldset className="fse-condition">
+      <legend>{title}</legend>
+      {rules.length > 1 && (
+        <select aria-label={`${title}: all or any`} value={match} onChange={(e) => write(rules, e.target.value as 'all' | 'any')}>
+          <option value="all">every rule holds</option>
+          <option value="any">any rule holds</option>
+        </select>
+      )}
+      {rules.map((rule, i) => {
+        const field = fields.get(rule.field)!;
+        const label = `${title}, rule ${i + 1}`;
+        const ops = [...field.ops.map((op) => op as string), ...(field.measurable ? LENGTH_OPS.map((op) => `length:${op}`) : [])];
+        return (
+          <div className="fse-line fse-rule" key={i}>
+            <select aria-label={`${label}: field`} value={rule.field} onChange={(e) => replace(i, ruleFor(fields.get(e.target.value)!))}>
+              {editing.fields.map((f) => (
+                <option key={f.pointer} value={f.pointer}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <label>
+              <input
+                type="checkbox"
+                aria-label={`${label}: not`}
+                checked={rule.not === true}
+                onChange={(e) => replace(i, { ...rule, not: e.target.checked || undefined })}
+              />
+              not
+            </label>
+            <select
+              aria-label={`${label}: operator`}
+              value={rule.length ? `length:${rule.op}` : rule.op}
+              onChange={(e) => {
+                const [op, length] = e.target.value.startsWith('length:') ? [e.target.value.slice(7), true] : [e.target.value, false];
+                replace(i, { ...ruleFor(field, op as RuleOp, length), ...(rule.not && { not: true }) });
+              }}
+            >
+              {ops.map((op) => (
+                <option key={op} value={op}>
+                  {op.startsWith('length:') ? `length ${OP_NAMES[op.slice(7) as RuleOp]}` : OP_NAMES[op as RuleOp]}
+                </option>
+              ))}
+            </select>
+            <RuleValue rule={rule} field={field} label={`${label}: value`} change={(value) => replace(i, { ...rule, value })} />
+            <button type="button" aria-label={`Remove ${label}`} onClick={() => write(rules.filter((_, j) => j !== i))}>
+              ×
+            </button>
+          </div>
+        );
+      })}
+      <button type="button" disabled={editing.fields.length === 0} onClick={() => write([...rules, ruleFor(editing.fields[0]!)])}>
+        Add a rule
+      </button>
+    </fieldset>
+  );
+}
+
 function Row({ editor, node, index }: { editor: SpecEditor; node: SpecNode; index: number }) {
   const [more, setMore] = useState(false);
   const keyed = node.slot === 'field' || node.slot === 'def';
@@ -144,11 +333,18 @@ function Row({ editor, node, index }: { editor: SpecEditor; node: SpecNode; inde
         )}
       </div>
       {more && (
-        <div className="fse-props">
-          {props.map((prop) => (
-            <Prop key={prop.name} editor={editor} path={node.path} prop={prop} />
-          ))}
-        </div>
+        <>
+          <div className="fse-props">
+            {props.map((prop) => (
+              <Prop key={prop.name} editor={editor} path={node.path} prop={prop} />
+            ))}
+          </div>
+          <div className="fse-conditions">
+            <ConditionBuilder editor={editor} path={`${node.path}/visible`} title="Shown when" />
+            <ConditionBuilder editor={editor} path={`${node.path}/enabled`} title="Editable when" />
+            {!node.required && <ConditionBuilder editor={editor} path={`${node.path}/required`} title="Required when" />}
+          </div>
+        </>
       )}
       {faults.map((fault) => (
         <p key={fault.path + fault.message} className={`fse-fault fse-${fault.severity}`}>
@@ -311,4 +507,8 @@ export const editorStyles = `
 .fse-warning { color: #93570a; }
 .fse-stale { font-size: 12px; color: #93570a; }
 .fse-refused p { margin: 0; }
+.fse-conditions { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0 16px; }
+.fse-condition { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 12px; }
+.fse-rule select { max-width: 14em; }
+.fse-note { margin: 0; opacity: 0.7; }
 `;

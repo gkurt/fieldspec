@@ -8,14 +8,28 @@
  */
 import { checkSpec, type CheckOptions } from './check.ts';
 import { deref, type Lookup } from './defs.ts';
-import { isExpr } from './expr.ts';
+import { isDynamic, isExpr, OPERATORS } from './expr.ts';
 import { humanize } from './form.ts';
 import type { AnyKind, JsonSchema } from './kinds.ts';
 import { descriptionOf, fingerprint, isDescriptionStale, withDescription } from './meta.ts';
 import { isBuiltinName } from './names.ts';
-import { escapeSegment, getAt, parsePointer, setAt, splitPointer, unescapeSegment } from './pointer.ts';
+import { escapeSegment, getAt, parsePointer, resolvePointer, setAt, splitPointer, unescapeSegment } from './pointer.ts';
 import { BASE_PROPS, registryOf, type Registry } from './registry.ts';
-import type { ArrayField, Fault, FieldDecl, ObjectField, RecordField, Resolved, Spec, VariantField } from './types.ts';
+import type {
+  ArrayField,
+  ComparisonOp,
+  Condition,
+  EnumOption,
+  Fault,
+  FieldDecl,
+  Json,
+  ObjectField,
+  OptionValue,
+  RecordField,
+  Resolved,
+  Spec,
+  VariantField,
+} from './types.ts';
 
 // ── What the editor shows ────────────────────────────────────────────────────────────────
 
@@ -121,6 +135,50 @@ export interface SpecEditorState {
   readonly pending?: 'generate' | 'describe';
 }
 
+/** What a rule asks of a field: an operator, or `truthy`, none, for a field that is on. */
+export type RuleOp = ComparisonOp | 'truthy';
+
+/** One test of a condition, as a builder draws it: a field, an operator, a value. */
+export interface ConditionRule {
+  /** The field's pointer as the condition writes it: one of {@link ConditionEditing.fields}. */
+  readonly field: string;
+  readonly op: RuleOp;
+  /** Compare the field's length (with `eq` to `lte`), not the field. */
+  readonly length?: boolean;
+  /** A literal: a list for `in`, `any` and `all`. None for `truthy` and `nonEmpty`. */
+  readonly value?: Json;
+  readonly not?: boolean;
+}
+
+/** A condition as rules: every one must hold, or any one. No rules is no condition. */
+export interface ConditionRules {
+  readonly match: 'all' | 'any';
+  readonly rules: readonly ConditionRule[];
+}
+
+/** A field a condition's rule may test. */
+export interface ConditionField {
+  /** As the condition writes it: relative to the object the condition's holder sits in where it can be, else absolute. */
+  readonly pointer: string;
+  /** Its labels from the outermost: `Address › Country`. */
+  readonly label: string;
+  /** The core kind it builds on: `string`, `number`, `array`. */
+  readonly kind: string;
+  /** The operators that suit its kind. */
+  readonly ops: readonly RuleOp[];
+  /** Its length can be compared: text, a list, a set, a map, bytes. */
+  readonly measurable: boolean;
+  /** An enum's options, where the spec lists them. */
+  readonly options?: readonly { readonly value: OptionValue; readonly label: string }[];
+}
+
+/** A condition of the spec, for a builder: the fields it may test and, when rules can say it, its rules. */
+export interface ConditionEditing {
+  readonly fields: readonly ConditionField[];
+  /** Absent when the condition says more than rules can (code, groups in groups, an operand read from a field): edit it as JSON. */
+  readonly rules?: ConditionRules;
+}
+
 export interface SpecEditorOptions {
   /** The spec to start from. Default: one without fields. */
   readonly spec?: Spec;
@@ -192,6 +250,14 @@ export interface SpecEditor extends SpecEditorState {
    * (`/fields/name/label`), a whole declaration, a group, the title.
    */
   readonly set: (path: string, value: unknown) => Edit;
+  /**
+   * The condition at a pointer (a field's or a group's `visible`, `enabled` or `required`) for a
+   * builder: the fields it may test, and its rules. Undefined for any other pointer, and for a
+   * definition's conditions, whose pointers depend on where the definition is placed.
+   */
+  readonly condition: (path: string) => ConditionEditing | undefined;
+  /** Writes rules as the condition at a pointer. No rules removes it. */
+  readonly setCondition: (path: string, rules: ConditionRules) => Edit;
   /** Replaces the whole spec. */
   readonly reset: (spec: Spec) => Edit;
   /** The spec as JSON text, indented. */
@@ -638,6 +704,157 @@ function retranslated(spec: Spec, from: string, to: string | undefined): Spec {
   return touched ? ({ ...spec, locales } as Spec) : spec;
 }
 
+// ── Conditions as rules ──────────────────────────────────────────────────────────────────
+
+const CONDITION_PROPS = ['visible', 'enabled', 'required'];
+const COMPARISONS: readonly RuleOp[] = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'];
+const NUMBERS: readonly RuleOp[] = [...COMPARISONS, 'in', 'nonEmpty'];
+const LISTS: readonly RuleOp[] = ['contains', 'any', 'all', 'nonEmpty'];
+
+/** The operators that suit a core kind. */
+const OPS: { readonly [kind: string]: readonly RuleOp[] } = {
+  boolean: ['truthy', 'eq'],
+  string: ['eq', 'neq', 'in', 'contains', 'matches', 'nonEmpty'],
+  enum: ['eq', 'neq', 'in', 'nonEmpty'],
+  url: ['eq', 'neq', 'in', 'nonEmpty'],
+  number: NUMBERS,
+  int: NUMBERS,
+  bigint: NUMBERS,
+  date: ['gt', 'gte', 'lt', 'lte', 'nonEmpty'],
+  array: LISTS,
+  set: LISTS,
+};
+const MEASURABLE = new Set(['string', 'array', 'set', 'map', 'bytes']);
+
+/** The pointer through values to the object whose fields sit at a spec path: `/fields/a` → `/a`, `/fields/l/items` → `/l/*`. Undefined in a definition. */
+function valueBase(path: string): string | undefined {
+  const segments = parsePointer(path);
+  const out: string[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
+    if (segment === 'fields' && i + 1 < segments.length) out.push(segments[++i]!);
+    else if (segment === 'items' || segment === 'values') out.push('*');
+    else if (segment === 'variants' && i + 1 < segments.length) i++;
+    else return undefined;
+  }
+  return out.map((s) => `/${escapeSegment(s)}`).join('');
+}
+
+function fieldsHeldAt(spec: Spec, lookup: Lookup, path: string): Fields | undefined {
+  if (path === '') return isObject(spec.fields) ? spec.fields : undefined;
+  const held = getAt(spec, path);
+  if (!isObject(held)) return undefined;
+  const real = (held.type !== undefined || held.use !== undefined ? deref(lookup, held as FieldDecl) : held) as Bag;
+  return isObject(real.fields) ? (real.fields as Fields) : undefined;
+}
+
+/** The labels of the fields a spec path goes through: `/fields/address/fields/lines/items` → `Address`, `Lines`. */
+function labelsAt(spec: Spec, lookup: Lookup, path: string): string[] {
+  const segments = parsePointer(path);
+  const labels: string[] = [];
+  for (let i = 0; i + 1 < segments.length; i++) {
+    if (segments[i] !== 'fields') continue;
+    const decl = getAt(
+      spec,
+      segments
+        .slice(0, i + 2)
+        .map((s) => `/${escapeSegment(s)}`)
+        .join(''),
+    );
+    const real = isObject(decl) ? deref(lookup, decl as FieldDecl) : undefined;
+    labels.push(typeof real?.label === 'string' ? real.label : humanize(segments[i + 1]!));
+  }
+  return labels;
+}
+
+/** Each field of a fields map with its path and labels, through objects and variants, never into items. */
+function* reachable(
+  lookup: Lookup,
+  fields: Fields,
+  segments: string[] = [],
+  labels: string[] = [],
+): Generator<[string[], string[], Resolved]> {
+  for (const [key, decl] of Object.entries(fields)) {
+    if (!isObject(decl)) continue;
+    const real = deref(lookup, decl);
+    const at = [...segments, key];
+    const named = [...labels, typeof real.label === 'string' ? real.label : humanize(key)];
+    yield [at, named, real];
+    if (real.type === 'object' && isObject((real as ObjectField).fields)) yield* reachable(lookup, (real as ObjectField).fields, at, named);
+    if (real.type === 'variant' && isObject((real as VariantField).variants)) {
+      for (const variant of Object.values((real as VariantField).variants))
+        if (isObject(variant?.fields)) yield* reachable(lookup, variant.fields, at, named);
+    }
+  }
+}
+
+function conditionField(registry: Registry, real: Resolved, pointer: string, label: string): ConditionField {
+  const kind = kindChain(registry, String(real.type))[0]?.name ?? String(real.type);
+  const listed = real.type === 'enum' && Array.isArray(real.options) ? (real.options as readonly (OptionValue | EnumOption)[]) : undefined;
+  const options = listed?.map((o) =>
+    typeof o === 'object'
+      ? { value: o.value, label: typeof o.label === 'string' ? o.label : String(o.value) }
+      : { value: o, label: String(o) },
+  );
+  return { pointer, label, kind, ops: OPS[kind] ?? ['nonEmpty'], measurable: MEASURABLE.has(kind), ...(options && { options }) };
+}
+
+/** A condition's leaf as a rule, where it is one: a field, at most one operator, a literal. */
+function ruleOf(leaf: unknown, field: (pointer: string) => string | undefined): ConditionRule | undefined {
+  if (!isObject(leaf)) return undefined;
+  const { not, $state, $computed, args, ...ops } = leaf;
+  if (not !== undefined && not !== true) return undefined;
+  let pointer: unknown = $state;
+  const length = $computed !== undefined;
+  if (length) {
+    const of = isObject(args) && Object.keys(args).length === 1 ? args.of : undefined;
+    if ($state !== undefined || $computed !== 'length' || !isObject(of) || Object.keys(of).length !== 1) return undefined;
+    pointer = of.$state;
+  } else if (args !== undefined) {
+    return undefined;
+  }
+  const written = typeof pointer === 'string' ? field(pointer) : undefined;
+  const names = Object.keys(ops);
+  if (written === undefined || names.length > 1 || !names.every((n) => (OPERATORS as readonly string[]).includes(n))) return undefined;
+  const op = (names[0] ?? 'truthy') as RuleOp;
+  if (length && !COMPARISONS.includes(op)) return undefined;
+  const value = ops[op];
+  if (op === 'nonEmpty' ? value !== true : isDynamic(value)) return undefined;
+  return {
+    field: written,
+    op,
+    ...(length && { length }),
+    ...(op !== 'truthy' && op !== 'nonEmpty' && { value: value as Json }),
+    ...(not === true && { not: true }),
+  };
+}
+
+function rulesOf(condition: unknown, field: (pointer: string) => string | undefined): ConditionRules | undefined {
+  if (condition === undefined) return { match: 'all', rules: [] };
+  const every = (leaves: readonly unknown[], match: ConditionRules['match']): ConditionRules | undefined => {
+    const rules = leaves.map((leaf) => ruleOf(leaf, field));
+    return rules.every((r) => r !== undefined) ? { match, rules: rules } : undefined;
+  };
+  if (Array.isArray(condition)) return every(condition, 'all');
+  if (!isObject(condition)) return undefined;
+  if (Array.isArray(condition.$and) && Object.keys(condition).length === 1) return every(condition.$and, 'all');
+  if (Array.isArray(condition.$or) && Object.keys(condition).length === 1) return every(condition.$or, 'any');
+  return every([condition], 'all');
+}
+
+function leafOf(rule: ConditionRule): Condition {
+  const source = rule.length ? { $computed: 'length', args: { of: { $state: rule.field } } } : { $state: rule.field };
+  const list = rule.op === 'in' || rule.op === 'any' || rule.op === 'all';
+  const op = rule.op === 'truthy' ? {} : rule.op === 'nonEmpty' ? { nonEmpty: true } : { [rule.op]: rule.value ?? (list ? [] : null) };
+  return { ...source, ...op, ...(rule.not && { not: true }) } as Condition;
+}
+
+function conditionOf({ match, rules }: ConditionRules): Condition | undefined {
+  if (rules.length === 0) return undefined;
+  if (rules.length === 1) return leafOf(rules[0]!);
+  return match === 'all' ? rules.map(leafOf) : { $or: rules.map(leafOf) };
+}
+
 // ── The editor ───────────────────────────────────────────────────────────────────────────
 
 const EMPTY: Spec = { fields: {} };
@@ -851,6 +1068,33 @@ export function createSpecEditor(options: SpecEditorOptions = {}): SpecEditor {
       if (path === '')
         return isObject(value) ? editor.reset(value as unknown as Spec) : refuse(refusal('', 'must be an object with `fields`'));
       return commit(setAt(spec, path, value) as Spec, path);
+    },
+    condition(path) {
+      const segments = parsePointer(path);
+      const n = segments.length;
+      if (n < 3 || !CONDITION_PROPS.includes(segments[n - 1]!) || !['fields', 'groups'].includes(segments[n - 3]!)) return undefined;
+      const enclosing = segments
+        .slice(0, n - 3)
+        .map((s) => `/${escapeSegment(s)}`)
+        .join('');
+      const base = valueBase(enclosing);
+      if (base === undefined) return undefined;
+      const self = segments[n - 3] === 'fields' ? resolvePointer(escapeSegment(segments[n - 2]!), base) : undefined;
+      const found = new Map<string, ConditionField>();
+      const gather = (fields: Fields | undefined, write: (at: string[]) => string, labels: string[] = []) => {
+        for (const [at, named, real] of reachable(lookup(), fields ?? {}, [], labels)) {
+          const pointer = write(at);
+          const key = resolvePointer(pointer, base);
+          if (key !== self && !found.has(key)) found.set(key, conditionField(registry, real, pointer, named.join(' › ')));
+        }
+      };
+      gather(fieldsHeldAt(spec, lookup(), enclosing), (at) => at.map(escapeSegment).join('/'), labelsAt(spec, lookup(), enclosing));
+      gather(isObject(spec.fields) ? spec.fields : undefined, (at) => at.map((s) => `/${escapeSegment(s)}`).join(''));
+      const rules = rulesOf(getAt(spec, path), (pointer) => found.get(resolvePointer(pointer, base))?.pointer);
+      return { fields: [...found.values()], ...(rules && { rules }) };
+    },
+    setCondition(path, rules) {
+      return editor.set(path, conditionOf(rules));
     },
     reset(next) {
       const edit = commit(next, '');

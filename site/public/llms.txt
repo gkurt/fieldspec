@@ -4,7 +4,7 @@
 
 Agents writing specs should get their rules from the library rather than from memory: `prompt(registry)` is a system prompt and `metaSchema(registry)` a JSON Schema for structured output, both generated from the registry that will read the spec. `checkSpec(spec, { registry })` then reports every fault at a JSON Pointer, phrased as the fix. For the way back, `describePrompt()` and `describeMessage(spec)` ask a model for a spec's description: a sentence or two saying what it is for, as a person would ask for it.
 
-`createSpecEditor` is the headless editor of a spec itself (add, remove, rename, reorder and retype fields at any depth, the JSON as text, a plain-words description kept in `meta.description`), taking an edit only when `checkSpec` finds no errors.
+`createSpecEditor` is the headless editor of a spec itself (add, remove, rename, reorder and retype fields at any depth, conditions as rules, the JSON as text, a plain-words description kept in `meta.description`), taking an edit only when `checkSpec` finds no errors.
 
 A condition can also live apart from a spec, as a rule an application keeps as data: `checkCondition(spec, condition)` checks the condition against a spec of the values the condition reads, and `test(condition, { values })` runs the condition.
 

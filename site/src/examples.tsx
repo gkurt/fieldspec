@@ -202,7 +202,8 @@ function App() {
             moved and given other kinds, at any depth, and takes an edit only when the checker finds no errors in what it makes. The fields,
             the JSON and the description are three ways into one state. This view, in{' '}
             <a href={`${REPO}/blob/main/examples/editor.tsx`}>examples/editor.tsx</a>, draws it with plain elements; the form beside it is
-            the spec as it stands. Rename a member's <code>name</code> and the list's <code>namedBy</code> follows.
+            the spec as it stands. Rename a member's <code>name</code> and the list's <code>namedBy</code> follows. Under a field's{' '}
+            <em>More</em>, its conditions are rules: a field, an operator, a value.
           </Heading>
           <EditorDemo />
           <Code code={editorSource} label="editor.tsx" className="dial-code" />

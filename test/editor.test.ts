@@ -584,3 +584,128 @@ describe('the state', () => {
     expect(editor.node('/fields/price')).toMatchObject({ kind: 'int', use: 'Money' });
   });
 });
+
+describe('conditions as rules', () => {
+  const shop: Spec = {
+    fields: {
+      plan: { type: 'enum', options: ['free', { value: 'pro', label: 'Pro' }] },
+      seats: { type: 'int', visible: { $state: 'plan', eq: 'pro' } },
+      tags: { type: 'array', items: { type: 'string' } },
+      public: { type: 'boolean' },
+      domain: { type: 'string', visible: [{ $state: 'public' }, { $state: '/tags', contains: 'web' }] },
+      address: {
+        type: 'object',
+        fields: {
+          country: { type: 'enum', options: ['NL', 'DE'] },
+          zip: {
+            type: 'string',
+            required: {
+              $or: [
+                { $state: 'country', in: ['NL'] },
+                { $state: '/plan', eq: 'pro', not: true },
+              ],
+            },
+          },
+        },
+      },
+      lines: {
+        type: 'array',
+        items: { type: 'object', fields: { kind: { type: 'enum', options: ['a', 'b'] }, note: { type: 'string' } } },
+      },
+      code: { type: 'string', visible: { $cel: 'true' } },
+    },
+  };
+  const editor = () => createSpecEditor({ spec: shop, registry: createRegistry({ languages: [createCel()] }) });
+
+  test('reads a leaf, an array and an $or as rules, with each pointer as the fields list writes it', () => {
+    const e = editor();
+    expect(e.condition('/fields/seats/visible')?.rules).toEqual({ match: 'all', rules: [{ field: 'plan', op: 'eq', value: 'pro' }] });
+    expect(e.condition('/fields/domain/visible')?.rules).toEqual({
+      match: 'all',
+      rules: [
+        { field: 'public', op: 'truthy' },
+        { field: 'tags', op: 'contains', value: 'web' },
+      ],
+    });
+    expect(e.condition('/fields/address/fields/zip/required')?.rules).toEqual({
+      match: 'any',
+      rules: [
+        { field: 'country', op: 'in', value: ['NL'] },
+        { field: '/plan', op: 'eq', value: 'pro', not: true },
+      ],
+    });
+  });
+
+  test('offers siblings relative, the rest absolute, never the field itself or what is inside items', () => {
+    const fields = editor().condition('/fields/address/fields/zip/visible')!.fields;
+    expect(fields.map((f) => f.pointer)).toEqual([
+      'country',
+      '/plan',
+      '/seats',
+      '/tags',
+      '/public',
+      '/domain',
+      '/address',
+      '/lines',
+      '/code',
+    ]);
+    expect(fields[0]).toMatchObject({
+      label: 'Address › Country',
+      kind: 'enum',
+      options: [
+        { value: 'NL', label: 'NL' },
+        { value: 'DE', label: 'DE' },
+      ],
+    });
+    expect(fields.find((f) => f.pointer === '/tags')).toMatchObject({ ops: ['contains', 'any', 'all', 'nonEmpty'], measurable: true });
+    expect(fields.find((f) => f.pointer === '/public')?.ops).toEqual(['truthy', 'eq']);
+  });
+
+  test('inside an item, the item’s own fields are relative', () => {
+    const fields = editor().condition('/fields/lines/items/fields/note/visible')!.fields;
+    expect(fields.map((f) => f.pointer).slice(0, 2)).toEqual(['kind', '/plan']);
+  });
+
+  test('code, groups in groups and operands read from fields stay JSON', () => {
+    const e = editor();
+    expect(e.condition('/fields/code/visible')?.rules).toBeUndefined();
+    e.set('/fields/seats/visible', { $or: [[{ $state: 'plan', eq: 'pro' }]] });
+    expect(e.condition('/fields/seats/visible')?.rules).toBeUndefined();
+    e.set('/fields/seats/visible', { $state: 'plan', eq: { $state: 'plan' } });
+    expect(e.condition('/fields/seats/visible')?.rules).toBeUndefined();
+  });
+
+  test('a definition’s conditions and other pointers have no builder', () => {
+    const e = createSpecEditor({ spec: { fields: {}, defs: { Thing: { type: 'object', fields: { a: { type: 'string' } } } } } });
+    expect(e.condition('/defs/Thing/fields/a/visible')).toBeUndefined();
+    expect(editor().condition('/fields/seats/label')).toBeUndefined();
+  });
+
+  test('writes rules back: one leaf, an array for all, $or for any, nothing for none', () => {
+    const e = editor();
+    expect(e.setCondition('/fields/seats/visible', { match: 'any', rules: [{ field: 'plan', op: 'neq', value: 'free' }] }).ok).toBe(true);
+    expect(getAt(e.spec, '/fields/seats/visible')).toEqual({ $state: 'plan', neq: 'free' });
+    e.setCondition('/fields/seats/visible', {
+      match: 'any',
+      rules: [
+        { field: 'tags', op: 'nonEmpty' },
+        { field: 'tags', op: 'gte', value: 2, length: true },
+      ],
+    });
+    expect(getAt(e.spec, '/fields/seats/visible')).toEqual({
+      $or: [
+        { $state: 'tags', nonEmpty: true },
+        { $computed: 'length', args: { of: { $state: 'tags' } }, gte: 2 },
+      ],
+    });
+    expect(e.condition('/fields/seats/visible')?.rules?.rules[1]).toEqual({ field: 'tags', op: 'gte', value: 2, length: true });
+    e.setCondition('/fields/seats/visible', { match: 'all', rules: [] });
+    expect(getAt(e.spec, '/fields/seats/visible')).toBeUndefined();
+  });
+
+  test('an invalid rule is refused by the checker', () => {
+    const e = editor();
+    expect(e.setCondition('/fields/seats/visible', { match: 'all', rules: [{ field: 'plan', op: 'matches', value: '(' }] }).ok).toBe(false);
+    expect(getAt(e.spec, '/fields/seats/visible')).toEqual({ $state: 'plan', eq: 'pro' });
+  });
+});

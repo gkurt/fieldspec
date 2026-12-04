@@ -598,6 +598,13 @@ field is edited like a top-level one: `/fields/address/fields/street` (an object
   what it refuses (a `default` of the old kind) and starts what it needs (`items`, `options`).
 - `set(path, value)` sets anything at a pointer, `undefined` removing it: a label, a default, a
   kind's constraint, a whole declaration, a group, the title.
+- `condition(path)` reads a field's or group's `visible`, `enabled` or `required` for a condition
+  builder: `fields`, the fields its rules may test (siblings as relative pointers, the rest
+  absolute, each with the operators that suit its kind), and `rules`, `{ match: 'all' | 'any',
+  rules: [{ field, op, value, not, length }] }`. `rules` is absent when the condition says more
+  than rules can (code, groups in groups, an operand read from a field); edit that one as JSON.
+  `setCondition(path, rules)` writes rules back, and no rules removes the condition. A
+  definition's conditions have no builder, since their pointers depend on where it is placed.
 - `json()` is the spec as text; `applyJson(text)` takes edited text when it parses and has no
   errors, and otherwise reports the parser's message (`parse`) or the faults. `readSpec(text)`
   does the same without an editor.

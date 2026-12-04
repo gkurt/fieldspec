@@ -93,6 +93,53 @@ describe('SpecEditorView', () => {
     await unmount();
   });
 
+  test('builds a condition from rules, and leaves one rules cannot say as JSON', async () => {
+    const shop: Spec = {
+      fields: {
+        plan: { type: 'enum', options: ['free', 'pro'] },
+        tags: { type: 'array', items: { type: 'string' } },
+        seats: { type: 'int' },
+        code: { type: 'string', visible: { $state: 'plan', eq: { $state: 'plan' } } },
+      },
+    };
+    const { editor, labelled, type, click, host, unmount } = await mount({ spec: shop });
+    const choose = (label: string, value: string) =>
+      React.act(async () => {
+        const select = labelled<HTMLSelectElement>(label);
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    const mores = [...host.querySelectorAll('button')].filter((b) => b.textContent === 'More');
+    await click(mores[3]!);
+    await click([...host.querySelectorAll('button')].find((b) => b.textContent === 'Add a rule')!);
+    expect(editor.spec.fields.seats).toEqual({ type: 'int', visible: { $state: 'plan', eq: 'free' } });
+
+    await choose('Shown when, rule 1: value', 'pro');
+    expect(editor.spec.fields.seats?.visible).toEqual({ $state: 'plan', eq: 'pro' });
+
+    await click([...host.querySelectorAll('button')].find((b) => b.textContent === 'Add a rule')!);
+    await choose('Shown when, rule 2: field', 'tags');
+    await choose('Shown when, rule 2: operator', 'length:gte');
+    await type(labelled<HTMLInputElement>('Shown when, rule 2: value'), '2');
+    await choose('Shown when: all or any', 'any');
+    expect(editor.spec.fields.seats?.visible).toEqual({
+      $or: [
+        { $state: 'plan', eq: 'pro' },
+        { $computed: 'length', args: { of: { $state: 'tags' } }, gte: 2 },
+      ],
+    });
+
+    await click(labelled('Remove Shown when, rule 1'));
+    await click(labelled('Remove Shown when, rule 1'));
+    expect(editor.spec.fields.seats).toEqual({ type: 'int' });
+
+    await click(mores[4]!);
+    expect(labelled<HTMLInputElement>('Shown when of /fields/code/visible, as JSON').value).toBe(
+      '{"$state":"plan","eq":{"$state":"plan"}}',
+    );
+    await unmount();
+  });
+
   test('applies edited JSON, or says what is wrong with it', async () => {
     const { editor, labelled, button, type, click, host, unmount } = await mount({ spec });
     const json = labelled<HTMLTextAreaElement>('The spec as JSON');

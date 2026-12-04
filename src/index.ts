@@ -89,6 +89,11 @@ export {
   type ReadSpec,
   type AddOptions,
   type RenameOptions,
+  type RuleOp,
+  type ConditionRule,
+  type ConditionRules,
+  type ConditionField,
+  type ConditionEditing,
 } from './editor.ts';
 export { applyPatch, PatchError, type PatchOp } from './patch.ts';
 export { toJSONSchema, fromJSONSchema, type ToJSONSchemaOptions } from './jsonschema.ts';
