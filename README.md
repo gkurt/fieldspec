@@ -80,9 +80,12 @@ differ from a built-in only by case.
   (a discriminated union). Values are real JS values (`Date`, `bigint`, `URL`, `Map`, `Set`,
   `Uint8Array`); `encode`/`decode` move them to and from JSON.
 - **Conditions** use json-render's grammar: `{ "$state": "/plan", "eq": "pro" }`, arrays for
-  all, `$or`/`$and`, `not`, plus `in`, `contains` (text in text, an item in a list or set) and
-  `matches` (a regular expression, found anywhere unless anchored with `^…$`; json-render cannot
-  run these two, so an export lets them hold, as it does code). A condition also works apart from a form: an application
+  all, `$or`/`$and`, `not`, plus `in`, `contains` (text in text, an item in a list or set),
+  `matches` (a regular expression, found anywhere unless anchored with `^…$`), `any` and `all`
+  (a list or set has one, or every one, of the items) and `"nonEmpty": true` (given, as
+  `required` sees it: `0` and `false` are given, `""` and `[]` are not). `gt`, `gte`, `lt` and
+  `lte` compare numbers and dates. json-render cannot run the operators beyond `in`, so an
+  export lets them hold, as it does code. A condition also works apart from a form: an application
   can keep conditions as data, say which values a rule applies to, and describe those values with a spec.
   `test(condition, { values, fns })` says whether a condition holds over `values`.
   `checkCondition(spec, condition, { registry, fns })` reports every fault of the condition, at a
@@ -93,6 +96,8 @@ differ from a built-in only by case.
 - **Expressions** (`$state`, `$template`, `$cond`, `$computed`, `$cel`, `$js`) work in defaults,
   values, labels, options and element props. `$computed` names a function from a table passed at
   runtime, so the spec stays JSON; `define(spec, { fns })` checks every name is implemented.
+  One is built in: `{ "$computed": "length", "args": { "of": { "$state": "tags" } }, "gte": 2 }`
+  measures text, a list, a set, a map or bytes; a function of the same name in the table replaces it.
   `$cel` and `$js` are code the spec carries itself (see Code).
 - **Groups** gather fields for display without changing the value's shape.
 - **Naming items**: a list's, record's or map's items are called by their position (`#2`) or

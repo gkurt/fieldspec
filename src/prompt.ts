@@ -194,7 +194,7 @@ export function prompt(registry: Registry = coreRegistry, options: PromptOptions
         : "## Conditions (`visible`, `enabled`, `required`, a check's `assert`, element `visible`)",
       '',
       '- `true` / `false`.',
-      '- A leaf tests one value: `{ "$state": "/mode", "eq": "advanced" }`. Without an operator it tests truthiness. Operators: eq, neq, gt, gte, lt, lte, in, contains (text or list), matches (a regular expression, unanchored) — one per leaf. Add `"not": true` to invert.',
+      '- A leaf tests one value: `{ "$state": "/mode", "eq": "advanced" }`. Without an operator it tests truthiness. Operators: eq, neq, gt, gte, lt, lte (numbers, dates), in, contains (text or list), matches (a regular expression, unanchored), any and all (items of a list), `"nonEmpty": true` — one per leaf. Add `"not": true` to invert.',
       '- `$state` pointers starting with `/` are absolute from the root of the values. Without `/` they are relative to the object the field is in: `"mode"` is a sibling, and each leading `../` climbs one level (`"../plan"` is a property of the parent object; inside an array item, the array index counts as a level). Prefer relative pointers inside `defs`.',
       '- Inside an array item, `{ "$item": "kind" }` reads the item\'s own field and `{ "$index": true }` its position.',
       '- An array means all hold: `[ {…}, {…} ]`. Use `{ "$or": [ … ] }` for any, `{ "$and": [ … ] }` to nest all inside an or.',
@@ -361,7 +361,7 @@ export function prompt(registry: Registry = coreRegistry, options: PromptOptions
   if (has('expressions')) {
     const functions = Object.entries(options.functions ?? {});
     out('## Functions', '');
-    if (functions.length === 0) out('None are available: do not use `$computed`.');
+    out('- `length(of)` → int: the size of text, a list, a set or a map. Built in.');
     for (const [name, fn] of functions) {
       const args = Object.entries(fn.args ?? {})
         .map(([a, t]) => `${a}: ${t}`)

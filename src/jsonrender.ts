@@ -787,6 +787,8 @@ interface Call {
 }
 
 const CODE_KEYS: readonly string[] = ['$computed', ...LANGUAGE_KEYS];
+/** Operators json-render has no counterpart for. (`in` becomes alternatives.) */
+const BEYOND_JSON_RENDER: readonly string[] = ['contains', 'matches', 'any', 'all', 'nonEmpty'];
 
 function hasCode(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(hasCode);
@@ -794,13 +796,13 @@ function hasCode(value: unknown): boolean {
   return Object.entries(value).some(([k, v]) => (CODE_KEYS.includes(k) && typeof v === 'string') || hasCode(v));
 }
 
-/** A condition without the leaves json-render cannot run (code, `contains`, `matches`): they hold. */
+/** A condition without the leaves json-render cannot run (code, and the operators it lacks): they hold. */
 function withoutCode(condition: unknown): unknown {
   if (Array.isArray(condition)) return condition.map(withoutCode);
   if (!isObject(condition)) return condition;
   if (Array.isArray(condition.$and)) return { $and: condition.$and.map(withoutCode) };
   if (Array.isArray(condition.$or)) return { $or: condition.$or.map(withoutCode) };
-  return hasCode(condition) || 'contains' in condition || 'matches' in condition ? true : condition;
+  return hasCode(condition) || BEYOND_JSON_RENDER.some((op) => op in condition) ? true : condition;
 }
 
 /** Every pointer an expression reads, absolute. */

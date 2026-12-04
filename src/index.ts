@@ -41,6 +41,8 @@ export {
   equal,
   isExpr,
   isDynamic,
+  isEmpty,
+  BUILTIN_FUNCTIONS,
   LANGUAGE_KEYS,
   ROOT_SCOPE,
   type Env,
@@ -62,7 +64,6 @@ export {
   declAt,
   fieldsOf,
   initialValue,
-  isEmpty,
   type Messages,
   type ValueOptions,
 } from './values.ts';

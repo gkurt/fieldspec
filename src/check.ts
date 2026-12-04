@@ -4,7 +4,7 @@ import { deref, endsWithLiteral, requiresItself, type Lookup } from './defs.ts';
  * phrased as the fix, because whoever wrote it (often an agent) fixes them all in one pass.
  */
 import type { ElementDef } from './elements.ts';
-import { EXPR_KEYS, isDynamic, LANGUAGE_KEYS, OPERATORS, stateOf, type Functions, type LanguageKey } from './expr.ts';
+import { BUILTIN_FUNCTIONS, EXPR_KEYS, isDynamic, LANGUAGE_KEYS, OPERATORS, stateOf, type Functions, type LanguageKey } from './expr.ts';
 import { CONTAINER_KINDS, type AnyKind } from './kinds.ts';
 import { checkTranslations, LOCALE_TAG, tablesOf } from './locales.ts';
 import { isBuiltinName, isUserName, toUserName } from './names.ts';
@@ -165,8 +165,10 @@ export function checkCondition(spec: Spec, condition: unknown, options: CheckOpt
     fault: (path, message, severity = 'error') => faults.push({ path, message, severity }),
   };
   checkConditionAt(c, condition, '', { fields: spec.fields, groups: spec.groups, base: [], inItem: false });
-  for (const [name, at] of c.computed)
-    if (options.fns && !(name in options.fns)) c.fault(at, `calls "${name}", which the function table does not implement.`);
+  for (const [name, at] of c.computed) {
+    if (options.fns && !(name in options.fns) && !(name in BUILTIN_FUNCTIONS))
+      c.fault(at, `calls "${name}", which the function table does not implement.`);
+  }
   return faults;
 }
 
@@ -281,9 +283,15 @@ function checkMigrationOp(c: Checker, op: unknown, at: string, last: boolean) {
   }
 }
 
+/** A built-in function, where the application's table does not replace it. */
+function isBuiltinFunction(name: string, fns: Functions | undefined): boolean {
+  return name in BUILTIN_FUNCTIONS && !(fns && name in fns);
+}
+
 function checkFunctions(c: Checker, fns: Functions | undefined) {
   const declared = c.spec.functions;
   for (const [name, at] of c.computed) {
+    if (isBuiltinFunction(name, fns)) continue;
     if (declared && !(name in declared))
       c.fault(at, `calls "${name}", which \`functions\` does not declare.${mean(name, Object.keys(declared))}`);
     if (fns && !(name in fns)) c.fault(at, `calls "${name}", which the function table does not implement.`);
@@ -1020,6 +1028,8 @@ function checkExpr(c: Checker, expr: unknown, at: string, scope: Scope) {
     case '$computed':
       if (typeof expr.$computed !== 'string') return c.fault(`${at}/$computed`, 'must be a function name');
       if (!c.computed.has(expr.$computed)) c.computed.set(expr.$computed, `${at}/$computed`);
+      if (expr.$computed === 'length' && !(isObject(expr.args) && 'of' in expr.args))
+        c.fault(at, 'length needs `"args": { "of": <expr> }`, the text, list, set or map to measure');
       checkArgs(c, expr.args, at, scope);
       return;
     case '$cel':
@@ -1128,6 +1138,9 @@ function checkConditionAt(c: Checker, cond: unknown, at: string, scope: Scope) {
   if (cond.not !== undefined && cond.not !== true) c.fault(`${at}/not`, 'must be true, or left out');
   if (ops[0] === 'in' && !Array.isArray(cond.in) && !isObject(cond.in))
     c.fault(`${at}/in`, 'must be an array, or an expression that yields one');
+  if ((ops[0] === 'any' || ops[0] === 'all') && !Array.isArray(cond[ops[0]]) && !isObject(cond[ops[0]]))
+    c.fault(`${at}/${ops[0]}`, 'must be an array, or an expression that yields one');
+  if (ops[0] === 'nonEmpty' && cond.nonEmpty !== true) c.fault(`${at}/nonEmpty`, 'must be true; add `"not": true` to test for empty');
   if (ops[0] === 'matches') {
     if (typeof cond.matches === 'string') {
       try {
@@ -1139,9 +1152,9 @@ function checkConditionAt(c: Checker, cond: unknown, at: string, scope: Scope) {
       c.fault(`${at}/matches`, 'must be a regular expression, or an expression that yields one');
     }
   }
-  const { not: _not, eq, neq, gt, gte, lt, lte, in: within, contains, matches, ...source } = cond;
+  const { not: _not, nonEmpty: _nonEmpty, eq, neq, gt, gte, lt, lte, in: within, contains, matches, any, all, ...source } = cond;
   checkExpr(c, source, at, scope);
-  for (const [op, operand] of Object.entries({ eq, neq, gt, gte, lt, lte, in: within, contains, matches }))
+  for (const [op, operand] of Object.entries({ eq, neq, gt, gte, lt, lte, in: within, contains, matches, any, all }))
     if (operand !== undefined) checkExpr(c, operand, `${at}/${op}`, scope);
 }
 

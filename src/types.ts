@@ -69,9 +69,9 @@ export type Expr = Json | StateRef | ItemRef | IndexRef | ComputedRef | CelExpr 
 /** Text shown to people: a literal or an expression that yields one. */
 export type Text = string | TemplateExpr | CondExpr | ComputedRef | CelExpr | JsExpr | StateRef;
 
-// ── Conditions (json-render's grammar, plus `in`, `contains` and `matches`) ───────────────
+// ── Conditions (json-render's grammar, plus `in`, `contains`, `matches`, `any`, `all`, `nonEmpty`)
 
-export type ComparisonOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'contains' | 'matches';
+export type ComparisonOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'contains' | 'matches' | 'any' | 'all' | 'nonEmpty';
 
 export interface Comparison {
   readonly eq?: Expr;
@@ -85,6 +85,12 @@ export interface Comparison {
   readonly contains?: Expr;
   /** Text this regular expression finds a match in, anywhere: anchor it with `^…$` for the whole text. */
   readonly matches?: Expr;
+  /** A list or set that has at least one of these items. */
+  readonly any?: Expr;
+  /** A list or set that has every one of these items. */
+  readonly all?: Expr;
+  /** A value that is given: not absent, null, `""`, NaN, or an empty list, set, map or bytes. `0` and `false` are given. */
+  readonly nonEmpty?: true;
   /** Inverts the leaf. */
   readonly not?: true;
 }

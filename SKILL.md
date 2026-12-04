@@ -25,8 +25,11 @@ The full reference is the package's `README.md`; the format's JSON Schema is
   and the checker knows the fieldspec version and the spec format version it is written for.
 - Prefer, in order: a kind's own constraints (`min`, `pattern`, `options`), a preset (`use:
   "email"`), plain conditions (`{ "$state": "plan", "eq": "pro" }`), and only then code.
-  Operators: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `contains` (text in text, an item in
-  a list or set), `matches` (a regular expression, unanchored); one per condition.
+  Operators: `eq`, `neq`, `gt`, `gte`, `lt`, `lte` (numbers and dates), `in`, `contains` (text
+  in text, an item in a list or set), `matches` (a regular expression, unanchored), `any` and
+  `all` (a list or set has one, or every one, of the items), `"nonEmpty": true` (given, as
+  `required` sees it); one per condition. Measure with the built-in `length`:
+  `{ "$computed": "length", "args": { "of": { "$state": "tags" } }, "gte": 2 }`.
 - Pointers without a leading `/` are relative to the enclosing object; `../` climbs one level.
   Use relative pointers inside `defs`.
 
@@ -112,7 +115,7 @@ const result = parse(spec, json); // { ok, value, issues: [{ path, code, message
   `toJSONSchema(spec, { io: 'input' })` lists such fields under `required`. `encode` goes back to JSON.
 - `createForm(spec, { values })` holds values and gives each field's state (`form.field(path)`:
   visible, enabled, required, label, options, issues). `applyPatch` applies JSON Patch.
-- `$computed` names a function passed at runtime: `define(spec, { fns })`.
+- `$computed` names a function passed at runtime: `define(spec, { fns })`. `length` is built in.
 - `kindOf(decl, spec)` is a field's kind with `use` followed: `{ use: 'email' }` is `"string"`.
 - A condition kept as data apart from a spec, such as a rule of the application: describe the
   values the condition reads with a spec, check the condition with `checkCondition(spec,

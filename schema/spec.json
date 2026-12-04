@@ -3575,6 +3575,15 @@
             "matches": {
               "$ref": "#/$defs/expr"
             },
+            "any": {
+              "$ref": "#/$defs/expr"
+            },
+            "all": {
+              "$ref": "#/$defs/expr"
+            },
+            "nonEmpty": {
+              "const": true
+            },
             "not": {
               "const": true
             }

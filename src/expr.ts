@@ -122,7 +122,7 @@ export function evaluate(expr: Expr | undefined, env: Env, scope: Scope = ROOT_S
   }
   if (e.$index === true) return scope.index;
   if (typeof e.$computed === 'string') {
-    const fn = env.fns?.[e.$computed];
+    const fn = env.fns?.[e.$computed] ?? BUILTIN_FUNCTIONS[e.$computed];
     if (!fn) throw new Error(`no function named "${e.$computed}" was supplied`);
     return fn(argsOf(e, env, scope), {
       values: env.values,
@@ -165,7 +165,20 @@ function declsOf(e: Record<string, unknown>, env: Env, scope: Scope): ArgDecls {
   return decls;
 }
 
-export const OPERATORS: readonly ComparisonOp[] = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'contains', 'matches'];
+export const OPERATORS: readonly ComparisonOp[] = [
+  'eq',
+  'neq',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'in',
+  'contains',
+  'matches',
+  'any',
+  'all',
+  'nonEmpty',
+];
 
 /** Evaluate a condition. An absent condition holds. */
 export function test(condition: Condition | undefined, env: Env, scope: Scope = ROOT_SCOPE): boolean {
@@ -179,7 +192,22 @@ export function test(condition: Condition | undefined, env: Env, scope: Scope = 
 }
 
 function testLeaf(leaf: ConditionLeaf, env: Env, scope: Scope): boolean {
-  const { eq, neq, gt, gte, lt, lte, in: within, contains, matches, not, ...source } = leaf as ConditionLeaf & Record<string, unknown>;
+  const {
+    eq,
+    neq,
+    gt,
+    gte,
+    lt,
+    lte,
+    in: within,
+    contains,
+    matches,
+    any,
+    all,
+    nonEmpty: _,
+    not,
+    ...source
+  } = leaf as ConditionLeaf & Record<string, unknown>;
   const value = evaluate(source, env, scope);
   let held: boolean;
   if ('eq' in leaf) {
@@ -202,6 +230,14 @@ function testLeaf(leaf: ConditionLeaf, env: Env, scope: Scope): boolean {
   } else if ('matches' in leaf) {
     const pattern = regexpOf(evaluate(matches, env, scope));
     held = typeof value === 'string' && pattern !== undefined && pattern.test(value);
+  } else if ('any' in leaf) {
+    const items = evaluate(any, env, scope);
+    held = Array.isArray(items) && items.some((item) => hasItem(value, item));
+  } else if ('all' in leaf) {
+    const items = evaluate(all, env, scope);
+    held = Array.isArray(items) && (Array.isArray(value) || value instanceof Set) && items.every((item) => hasItem(value, item));
+  } else if ('nonEmpty' in leaf) {
+    held = !isEmpty(value);
   } else {
     held = truthy(value);
   }
@@ -210,9 +246,33 @@ function testLeaf(leaf: ConditionLeaf, env: Env, scope: Scope): boolean {
 
 function has(whole: unknown, part: unknown): boolean {
   if (typeof whole === 'string') return typeof part === 'string' && whole.includes(part);
-  if (Array.isArray(whole) || whole instanceof Set) return [...whole].some((x) => equal(x, part));
+  return hasItem(whole, part);
+}
+
+function hasItem(list: unknown, item: unknown): boolean {
+  return (Array.isArray(list) || list instanceof Set) && [...list].some((x) => equal(x, item));
+}
+
+/** Whether a value counts as not given, as `required` and `nonEmpty` see it. */
+export function isEmpty(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value === 'number') return Number.isNaN(value);
+  if (Array.isArray(value) || value instanceof Uint8Array) return value.length === 0;
+  if (value instanceof Set || value instanceof Map) return value.size === 0;
   return false;
 }
+
+/** The size of text (counted as `minLength` counts it), a list, a set, a map or bytes; undefined for anything else. */
+function lengthOf(value: unknown): number | undefined {
+  if (typeof value === 'string' || Array.isArray(value) || value instanceof Uint8Array) return value.length;
+  if (value instanceof Set || value instanceof Map) return value.size;
+  return undefined;
+}
+
+/** Functions every spec may call with `$computed`. An application's function of the same name wins. */
+export const BUILTIN_FUNCTIONS: Functions = {
+  length: (args) => lengthOf(args.of),
+};
 
 const compiled = new Map<string, RegExp | undefined>();
 

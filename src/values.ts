@@ -3,7 +3,7 @@ import { deref, requiresItself, usedName, type Lookup } from './defs.ts';
  * Values against a spec: from JSON and back, defaults, and validation. `parse` is the one most
  * callers want: JSON (or already-decoded values) in, typed values or issues with paths out.
  */
-import { evaluate, isDynamic, test, textOf, type Env, type Functions, type Scope } from './expr.ts';
+import { evaluate, isDynamic, isEmpty, test, textOf, type Env, type Functions, type Scope } from './expr.ts';
 import type { Infer } from './infer.ts';
 import { CONTAINER_KINDS, isJson, type AnyKind } from './kinds.ts';
 import { migrate, VERSION_KEY, versionOf, type MigrateOptions } from './migrations.ts';
@@ -118,14 +118,6 @@ function groupsVisible(groups: Groups, id: string | undefined, env: Env, scope: 
     id = group.group;
   }
   return true;
-}
-
-export function isEmpty(value: unknown): boolean {
-  if (value === undefined || value === null || value === '') return true;
-  if (typeof value === 'number') return Number.isNaN(value);
-  if (Array.isArray(value) || value instanceof Uint8Array) return value.length === 0;
-  if (value instanceof Set || value instanceof Map) return value.size === 0;
-  return false;
 }
 
 // ── Decoding ─────────────────────────────────────────────────────────────────────────────
