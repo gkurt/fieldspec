@@ -1,10 +1,10 @@
 core:changelogs:
-  - content: "---\npackages:\n  fieldspec:\n    type: minor\n---\n\n### `test` and `checkCondition` run and check a condition apart from a spec\n\nAn application can keep conditions as data, such as a rule for which users a setting applies to. `test(condition, { values })` says whether the condition holds over the values. `checkCondition(spec, condition)` reports every fault of the condition against a spec of the values the condition reads, at a pointer into the condition.\n"
-    filename: condition-apart.md
+  - content: "---\npackages:\n  fieldspec:\n    type: minor\n---\n\n### Conditions have `contains`, `matches`, `any`, `all` and `nonEmpty`, and `length` is a built-in function\n\n`contains` tests text for text, or a list or set for an item; `matches` tests text against a regular expression, found anywhere unless anchored; `any` and `all` test a list or set for one, or every one, of some items; `\"nonEmpty\": true` holds for a given value, as `required` sees it. `{ \"$computed\": \"length\", \"args\": { \"of\": … } }` measures text, a list, a set, a map or bytes, unless the application's own `length` replaces it. `BUILTIN_FUNCTIONS` exports it. In a json-render export the new operators hold, as code does.\n"
+    filename: contains-matches.md
     v: 0.0.0
 core:packages:
   - changelogIds:
-      - condition-apart.md
+      - contains-matches.md
     id: npm:fieldspec
     updated: true
 npm:packages:
